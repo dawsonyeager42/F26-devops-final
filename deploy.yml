@@ -1,0 +1,67 @@
+---
+- name: install Docker and dependencies
+  hosts:  all
+  become: true
+
+  roles:
+    - geerlingguy.docker
+- name: Start web service
+  hosts: webservers
+  become: yes
+  tasks:
+    - name: Stop docker service
+      ansible.builtin.service:
+        name: dockerd
+        state: started
+        enabled: true
+
+- name: Deploy URL application
+  hosts: all
+  become: true
+
+  vars:
+    imagename: urlapp
+    imagetag: v1.0.0
+    appdir: /opt/urlapp
+    containername: urlapp
+
+  tasks:
+    - name: Install Git
+      ansible.builtin.package:
+        name: git
+        state: present
+
+    - name: Clone Docker app repository
+      ansible.builtin.git:
+        repo: "https://github.com/dawsonyeager42/F26-devops-final.git"
+        dest: "{{ appdir }}"
+        version: master
+        update: true
+
+    - name: Verify repository was cloned
+      ansible.builtin.stat:
+        path: "{{ appdir }}/Dockerfile"
+      register: dockerfile_check
+
+    - name: Stop if Dockerfile is missing
+      ansible.builtin.fail:
+        msg: "Dockerfile was not found in {{ appdir }}"
+      when: not dockerfile_check.stat.exists
+
+    - name: Build Docker image
+      community.docker.docker_image_build:
+        name: "{{ imagename }}"
+        tag: "{{ imagetag }}"
+        path: "{{ appdir }}"
+        outputs:
+          - type: image
+
+    - name: Run Docker container
+      community.docker.docker_container:
+        name: "{{ containername }}"
+        image: "{{ imagename }}:{{ imagetag }}"
+        state: started
+        pull: false
+        restart_policy: always
+        ports:
+          - "3000:3000"
